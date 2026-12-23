@@ -84,6 +84,13 @@
     <string name="CopyWithoutProtocol">Copy without protocol</string>
     <!--fork settings view-->
     <string name="ForkSettingsTitle">Fork Client Settings</string>
+    <string name="LocallyIgnoredUsers">Locally ignored users</string>
+    <string name="IgnoreLocally">Ignore locally</string>
+    <string name="StopIgnoringLocally">Stop ignoring locally</string>
+    <string name="LocalIgnoreInfo">Hide incoming messages from these users and direct replies to them for this account on this device. Nobody is blocked. Separate numeric user IDs with spaces, commas or new lines. Remove an ID to show the messages again.</string>
+    <string name="LocalIgnoreInvalid">Enter positive numeric user IDs only, excluding your own ID.</string>
+    <string name="LocalIgnorePreview">Message hidden locally</string>
+    <string name="QuietChatOwnerOnly">This QuietChat build is restricted to its owner\'s Telegram account.</string>
     <string name="ForkCheckUpdate">Check updates</string>
     <string name="InAppCamera">Enable In-App Camera</string>
     <string name="InAppCameraInfo">Use the in-app camera for attachments. Turning it off also disables switching to video messages.</string>

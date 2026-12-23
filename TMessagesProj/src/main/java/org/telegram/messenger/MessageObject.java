@@ -9933,6 +9933,43 @@ public class MessageObject {
 
     }
 
+    public boolean isLocallyIgnored() {
+        if (messageOwner == null || messageOwner.out || isDateObject || eventId != 0 || isSponsored()
+                || isStoryPush || isStoryReactionPush || isReactionPush || isStoryMentionPush || isLiveStoryPush) {
+            return false;
+        }
+        var ignored = UserConfig.getInstance(currentAccount).getLocalIgnoreList();
+        if (ignored.size() == 0 || isLocalIgnoreService(messageOwner)) {
+            return false;
+        }
+        return ignored.hides(localIgnoreSender(messageOwner), directReplySender());
+    }
+
+    private long directReplySender() {
+        TLRPC.MessageReplyHeader reply = messageOwner.reply_to;
+        if (reply == null || reply.story_id != 0) {
+            return 0;
+        }
+        // Ordinary forum posts reference their topic root without replying to its author.
+        if (reply.forum_topic && !reply.quote && reply.reply_from == null && reply.reply_to_peer_id == null
+                && (reply.reply_to_top_id == 0 || reply.reply_to_top_id == reply.reply_to_msg_id)) {
+            return 0;
+        }
+        TLRPC.Message target = replyMessageObject != null ? replyMessageObject.messageOwner : messageOwner.replyMessage;
+        if (target != null && !(target instanceof TLRPC.TL_messageEmpty)) {
+            return target.out || isLocalIgnoreService(target) ? 0 : localIgnoreSender(target);
+        }
+        return reply.reply_from != null ? getPeerId(reply.reply_from.from_id) : 0;
+    }
+
+    private static boolean isLocalIgnoreService(TLRPC.Message message) {
+        return message.action != null && !(message.action instanceof TLRPC.TL_messageActionEmpty);
+    }
+
+    private static long localIgnoreSender(TLRPC.Message message) {
+        return getPeerId(message.from_id != null ? message.from_id : message.peer_id);
+    }
+
     public boolean isOut() {
         return messageOwner.out;
     }

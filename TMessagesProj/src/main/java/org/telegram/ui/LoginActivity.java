@@ -1521,6 +1521,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     public void setPage(@ViewNumber int page, boolean animated, Bundle params, boolean back) {
+        if (page == VIEW_REGISTER && BuildConfig.QUIETCHAT_OWNER_ONLY) {
+            showOwnerOnlyError();
+            return;
+        }
         boolean needFloatingButton = page == VIEW_PHONE_INPUT || page == VIEW_REGISTER || page == VIEW_PASSWORD ||
                 page == VIEW_NEW_PASSWORD_STAGE_1 || page == VIEW_NEW_PASSWORD_STAGE_2 || page == VIEW_ADD_EMAIL || page == VIEW_CODE_PHRASE || page == VIEW_CODE_WORD;
         if (page == currentViewNum) {
@@ -1670,7 +1674,28 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     private boolean pendingSwitchingAccount;
 
+    private void showOwnerOnlyError() {
+        if (!isFinishing() && getParentActivity() != null) {
+            clearCurrentState();
+            setPage(VIEW_PHONE_INPUT, false, null, true);
+            needShowAlert(getString(R.string.AppName), getString(R.string.QuietChatOwnerOnly));
+        }
+    }
+
     private void onAuthSuccess(TLRPC.TL_auth_authorization res, boolean afterSignup) {
+        if (BuildConfig.QUIETCHAT_OWNER_ONLY) {
+            final ConnectionsManager connections = ConnectionsManager.getInstance(currentAccount);
+            if (res.user == null || !UserConfig.isAccountAllowed(res.user.id, connections.isTestBackend())) {
+                connections.sendRequest(new TLRPC.TL_auth_logOut(), (response, error) -> {
+                    if (error != null) {
+                        FileLog.e("QuietChat: could not confirm logout of rejected account");
+                    }
+                    connections.cleanup(true);
+                    AndroidUtilities.runOnUIThread(this::showOwnerOnlyError);
+                }, ConnectionsManager.RequestFlagWithoutLogin | ConnectionsManager.RequestFlagFailOnServerErrors);
+                return;
+            }
+        }
         MessagesController.getInstance(currentAccount).cleanup();
         ConnectionsManager.getInstance(currentAccount).setUserId(res.user.id);
         UserConfig.getInstance(currentAccount).clearConfig();

@@ -19,6 +19,8 @@ import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.messenger.forkgram.HiddenAccountHelper;
+import org.telegram.messenger.forkgram.LocalIgnoreList;
+import org.telegram.messenger.forkgram.QuietChatOwner;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -31,6 +33,8 @@ public class UserConfig extends BaseController {
     public final static int MAX_ACCOUNT_COUNT = 90;
 
     private final Object sync = new Object();
+    private volatile LocalIgnoreList localIgnoreList = LocalIgnoreList.EMPTY;
+    private boolean rejectedStoredAccount;
     private volatile boolean configLoaded;
     private TLRPC.User currentUser;
     public boolean registeredForPush;
@@ -278,7 +282,29 @@ public class UserConfig extends BaseController {
         }
     }
 
+    public static boolean isAccountAllowed(long userId, boolean testBackend) {
+        return !BuildConfig.QUIETCHAT_OWNER_ONLY
+                || QuietChatOwner.allows(userId, testBackend, BuildConfig.QUIETCHAT_OWNER_SHA256);
+    }
+
+    public boolean rejectDisallowedSession(boolean testBackend) {
+        synchronized (sync) {
+            if (currentUser != null && !isAccountAllowed(currentUser.id, testBackend)) {
+                FileLog.e("QuietChat: refusing to restore a different account");
+                currentUser = null;
+                clientUserId = 0;
+                localIgnoreList = LocalIgnoreList.EMPTY;
+                rejectedStoredAccount = true;
+            }
+            return rejectedStoredAccount;
+        }
+    }
+
     public void setCurrentUser(TLRPC.User user) {
+        if (!isAccountAllowed(user.id, false)) {
+            FileLog.e("QuietChat: refusing to switch to a different account");
+            return;
+        }
         synchronized (sync) {
             TLRPC.User oldUser = currentUser;
             currentUser = user;
@@ -392,12 +418,31 @@ public class UserConfig extends BaseController {
                     data.cleanup();
                 }
             }
+            rejectDisallowedSession(false);
             if (currentUser != null) {
                 checkPremiumSelf(null, currentUser);
                 clientUserId = currentUser.id;
+                try {
+                    localIgnoreList = LocalIgnoreList.parse(preferences.getString("localIgnoreList", ""), clientUserId);
+                } catch (IllegalArgumentException e) {
+                    FileLog.e("Invalid local ignore list");
+                }
             }
             configLoaded = true;
         }
+    }
+
+    public LocalIgnoreList getLocalIgnoreList() {
+        return localIgnoreList;
+    }
+
+    public void setLocalIgnoreList(LocalIgnoreList list) {
+        if (list.contains(clientUserId)) {
+            throw new IllegalArgumentException("Cannot ignore your own account");
+        }
+        localIgnoreList = list;
+        getPreferences().edit().putString("localIgnoreList", list.serialize()).apply();
+        getNotificationCenter().postNotificationName(NotificationCenter.localIgnoreChanged);
     }
 
     public boolean isConfigLoaded() {
@@ -482,6 +527,8 @@ public class UserConfig extends BaseController {
     public void clearConfig() {
         loadConfig();
         getPreferences().edit().clear().apply();
+        localIgnoreList = LocalIgnoreList.EMPTY;
+        rejectedStoredAccount = false;
         HiddenAccountHelper.clearAccount(currentAccount);
 
         sharingMyLocationUntil = 0;

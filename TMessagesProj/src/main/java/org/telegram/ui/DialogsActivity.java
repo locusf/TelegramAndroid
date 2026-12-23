@@ -2975,6 +2975,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 .add(NotificationCenter.messageSendError)
                 .add(NotificationCenter.needReloadRecentDialogsSearch)
                 .add(NotificationCenter.replyMessagesDidLoad)
+                .add(NotificationCenter.localIgnoreChanged)
                 .add(NotificationCenter.topicsDidLoaded)
                 .add(NotificationCenter.reloadHints)
                 .add(NotificationCenter.didUpdateConnectionState)
@@ -11259,7 +11260,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (searchViewPager != null && searchViewPager.dialogsSearchAdapter != null) {
                 searchViewPager.dialogsSearchAdapter.loadRecentSearch();
             }
-        } else if (id == NotificationCenter.replyMessagesDidLoad) {
+        } else if (id == NotificationCenter.replyMessagesDidLoad || id == NotificationCenter.localIgnoreChanged) {
             updateVisibleRows(MessagesController.UPDATE_MASK_MESSAGE_TEXT);
         } else if (id == NotificationCenter.reloadHints) {
             if (searchViewPager != null && searchViewPager.dialogsSearchAdapter != null) {

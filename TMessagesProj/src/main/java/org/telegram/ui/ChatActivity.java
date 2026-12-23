@@ -3221,6 +3221,7 @@ public class ChatActivity extends BaseFragment implements
             .add(NotificationCenter.animatedEmojiDocumentLoaded)
             .add(NotificationCenter.replaceMessagesObjects)
             .add(NotificationCenter.notificationsSettingsUpdated)
+            .add(NotificationCenter.localIgnoreChanged)
             .add(NotificationCenter.replyMessagesDidLoad)
             .add(NotificationCenter.didReceivedWebpages)
             .add(NotificationCenter.didReceivedWebpagesInUpdates)
@@ -7146,7 +7147,7 @@ public class ChatActivity extends BaseFragment implements
                     if (index >= 0 && index < chatAdapter.getMessages().size()) {
                         MessageObject message = chatAdapter.getMessages().get(index);
                         MessageObject.GroupedMessages group = getValidGroupedMessage(message);
-                        if (group != null) {
+                        if (group != null && !isLocallyIgnored(message)) {
                             MessageObject.GroupedMessagePosition pos = group.getPosition(message);
                             if (pos.minX == pos.maxX || pos.minY != pos.maxY || pos.minY == 0) {
                                 return false;
@@ -7271,7 +7272,7 @@ public class ChatActivity extends BaseFragment implements
                     if (idx >= 0 && idx < chatAdapter.getMessages().size()) {
                         MessageObject message = chatAdapter.getMessages().get(idx);
                         MessageObject.GroupedMessages groupedMessages = getValidGroupedMessage(message);
-                        if (groupedMessages != null) {
+                        if (groupedMessages != null && !isLocallyIgnored(message)) {
                             return groupedMessages.getPosition(message).spanSize;
                         }
                     }
@@ -13663,6 +13664,23 @@ public class ChatActivity extends BaseFragment implements
         } else if (chatInfo instanceof TLRPC.TL_channelFull) {
             URLSpanBotCommand.enabled = !chatInfo.bot_info.isEmpty() && currentChat != null && currentChat.megagroup;
         }
+    }
+
+    private boolean isLocallyIgnored(MessageObject message) {
+        if (message.messageOwner == null || getUserConfig().getLocalIgnoreList().size() == 0) {
+            return false;
+        }
+        MessageObject.GroupedMessages group = getValidGroupedMessage(message);
+        if (group == null) {
+            return message.isLocallyIgnored();
+        }
+        // A reply header can belong to just one member of a media album.
+        for (MessageObject member : group.messages) {
+            if (member.isLocallyIgnored()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public MessageObject.GroupedMessages getValidGroupedMessage(MessageObject message) {
@@ -21274,6 +21292,9 @@ public class ChatActivity extends BaseFragment implements
     private void addToSelectedMessages(MessageObject messageObject, boolean outside, boolean last) {
         int prevCantForwardCount = cantForwardMessagesCount;
         if (messageObject != null) {
+            if (isLocallyIgnored(messageObject)) {
+                return;
+            }
             if (threadMessageObjects != null && threadMessageObjects.contains(messageObject) && !isThreadChat()) {
                 return;
             }
@@ -25768,6 +25789,10 @@ public class ChatActivity extends BaseFragment implements
             if (ChatObject.isChannel(currentChat) || UserObject.isReplyUser(currentUser) || currentUser != null && currentUser.id == UserObject.VERIFY) {
                 updateBottomOverlay();
             }
+        } else if (id == NotificationCenter.localIgnoreChanged) {
+            if (chatAdapter != null && chatListView != null) {
+                chatAdapter.notifyDataSetChanged();
+            }
         } else if (id == NotificationCenter.replyMessagesDidLoad) {
             long did = (Long) args[0];
             if (did == dialog_id) {
@@ -25788,7 +25813,11 @@ public class ChatActivity extends BaseFragment implements
                         }
                     }
                 }
-                updateVisibleRows();
+                if (getUserConfig().getLocalIgnoreList().size() > 0 && chatAdapter != null && chatListView != null) {
+                    chatAdapter.notifyDataSetChanged();
+                } else {
+                    updateVisibleRows();
+                }
             } else if (waitingForReplies.size() != 0 && ChatObject.isChannel(currentChat) && !currentChat.megagroup && chatInfo != null && did == -chatInfo.linked_chat_id) {
                 checkWaitingForReplies();
             }
@@ -39694,6 +39723,7 @@ public class ChatActivity extends BaseFragment implements
 
     public class ChatActivityAdapter extends RecyclerAnimationScrollHelper.AnimatableAdapter {
 
+        private static final int VIEW_LOCAL_IGNORE = 11;
         private Context mContext;
         private boolean isBot;
         private int rowCount;
@@ -39926,6 +39956,13 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent, int viewType) {
+            if (viewType == VIEW_LOCAL_IGNORE) {
+                // Preserve the message indexes used by pagination, selection and scroll anchors.
+                View space = new android.widget.Space(mContext);
+                space.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                space.setLayoutParams(new RecyclerView.LayoutParams(RecyclerView.LayoutParams.MATCH_PARENT, 0));
+                return new RecyclerListView.Holder(space);
+            }
             View view = null;
             if (viewType == 0) {
                 view = new ChatMessageCell(mContext, currentAccount, true, sharedResources, themeDelegate);
@@ -40325,6 +40362,9 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
+            if (holder.getItemViewType() == VIEW_LOCAL_IGNORE) {
+                return;
+            }
             if (position == botInfoRow || position == botInfoEmptyRow) {
                 BotHelpCell helpView = (BotHelpCell) holder.itemView;
                 if (UserObject.isReplyUser(currentUser)) {
@@ -40946,7 +40986,8 @@ public class ChatActivity extends BaseFragment implements
                 } else {
                     messages = ChatActivity.this.messages;
                 }
-                return messages.get(position - messagesStartRow).contentType;
+                MessageObject message = messages.get(position - messagesStartRow);
+                return isLocallyIgnored(message) ? VIEW_LOCAL_IGNORE : message.contentType;
             } else if (position == botInfoRow) {
                 return 3;
             } else if (position == userInfoRow) {

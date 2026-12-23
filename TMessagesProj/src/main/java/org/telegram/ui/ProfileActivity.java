@@ -621,6 +621,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private final static int enable_no_forwards = 46;
     private final static int disable_no_forwards = 47;
     private final static int send_money = 48;
+    private final static int ignore_locally = 49;
 
     private Rect rect = new Rect();
 
@@ -3000,6 +3001,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         return;
                     }
                     finishFragment();
+                } else if (id == ignore_locally) {
+                    getUserConfig().setLocalIgnoreList(getUserConfig().getLocalIgnoreList().toggled(userId));
+                    createActionBarMenu(false);
                 } else if (id == block_contact) {
                     onBlockContactClicked(false);
                 } else if (id == add_contact) {
@@ -13166,6 +13170,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (userInfo != null && userInfo.phone_calls_available) {
                     callItemVisible = true;
                     videoCallItemVisible = userInfo.video_calls_available;
+                }
+                if (!UserObject.isDeleted(user) && !MessagesController.isSupportUser(user) && userId != UserObject.VERIFY) {
+                    boolean ignored = getUserConfig().getLocalIgnoreList().contains(userId);
+                    otherItem.addSubItem(ignore_locally, ignored ? R.drawable.msg_unmute : R.drawable.msg_mute,
+                            getString(ignored ? R.string.StopIgnoringLocally : R.string.IgnoreLocally));
                 }
                 if (isBot || getContactsController().contactsDict.get(userId) == null) {
                     if (MessagesController.isSupportUser(user)) {

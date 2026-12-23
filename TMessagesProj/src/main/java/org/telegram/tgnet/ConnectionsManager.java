@@ -270,6 +270,9 @@ public class ConnectionsManager extends BaseController {
             userPremium = getUserConfig().getCurrentUser().premium;
         }
         init(SharedConfig.buildVersion(), TLRPC.LAYER, BuildVars.APP_ID, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, FileLog.getNetworkLogPath(), pushString, fingerprint, timezoneOffset, getUserConfig().getClientUserId(), userPremium, enablePushConnection);
+        if (org.telegram.messenger.BuildConfig.QUIETCHAT_OWNER_ONLY && getUserConfig().rejectDisallowedSession(isTestBackend())) {
+            cleanup(true);
+        }
     }
 
     private String getRegId() {

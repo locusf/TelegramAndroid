@@ -13,6 +13,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Build;
+import android.text.InputType;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.method.PasswordTransformationMethod;
@@ -47,6 +48,7 @@ import org.telegram.messenger.forkgram.ImportedVoiceWaveform;
 import org.telegram.messenger.forkgram.ForkSettingsLock;
 import org.telegram.messenger.forkgram.HiddenAccountHelper;
 import org.telegram.messenger.forkgram.LinkReplacements;
+import org.telegram.messenger.forkgram.LocalIgnoreList;
 import org.telegram.messenger.forkgram.UrlTracking;
 import org.telegram.messenger.forkgram.QuickAttachConfig;
 import org.telegram.messenger.forkgram.PodcastShelf;
@@ -140,6 +142,7 @@ public class ForkSettingsActivity extends BaseFragment {
     public static final int ID_RSS_PODCASTS = 114;
     public static final int ID_HIDE_NEWS_TAB = 115;
     public static final int ID_SHOW_QUICK_EDIT_BUTTON = 116;
+    public static final int ID_LOCAL_IGNORE = 117;
     public static final int ID_SHOW_ARCHIVED_STICKERS = 45;
     public static final int ID_STICKER_SIZE = 46;
 
@@ -587,6 +590,8 @@ public class ForkSettingsActivity extends BaseFragment {
         if (HiddenAccountHelper.shouldShowSettingsEntry(currentAccount)) {
             items.add(UItem.asSettingsCell(ID_HIDDEN_ACCOUNTS, LocaleController.getString(R.string.HiddenAccounts), getHiddenAccountsText()));
         }
+        items.add(UItem.asSettingsCell(ID_LOCAL_IGNORE, LocaleController.getString(R.string.LocallyIgnoredUsers),
+                String.valueOf(getUserConfig().getLocalIgnoreList().size())));
         items.add(UItem.asSettingsCell(ID_FORK_SETTINGS_LOCK, LocaleController.getString(R.string.ForkSettingsLock), getForkSettingsLockText()));
         items.add(UItem.asShadow(null));
 
@@ -864,6 +869,8 @@ public class ForkSettingsActivity extends BaseFragment {
             toggle("dropScreenshotCaption", item, view);
         } else if (id == ID_HIDDEN_ACCOUNTS) {
             presentFragment(new HiddenAccountsActivity());
+        } else if (id == ID_LOCAL_IGNORE) {
+            showLocalIgnoreDialog();
         } else if (id == ID_FORK_SETTINGS_LOCK) {
             if (ForkSettingsLock.hasCode()) {
                 showCurrentCodeDialog(this::showForkSettingsLockActions);
@@ -1304,6 +1311,50 @@ public class ForkSettingsActivity extends BaseFragment {
         if (button != null) {
             button.setTextColor(Theme.getColor(Theme.key_text_RedBold));
         }
+    }
+
+    private void showLocalIgnoreDialog() {
+        Context context = getParentActivity();
+        if (context == null) {
+            return;
+        }
+        var config = getUserConfig();
+        EditTextBoldCursor input = new EditTextBoldCursor(context);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setMinLines(2);
+        input.setMaxLines(6);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+        input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+        input.setBackground(Theme.createEditTextDrawable(context, true));
+        input.setText(config.getLocalIgnoreList().serialize());
+        FrameLayout container = new FrameLayout(context);
+        container.addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 24, 0, 24, 0));
+        AlertDialog.Builder builder = new AlertDialog.Builder(context);
+        builder.setTitle(LocaleController.getString(R.string.LocallyIgnoredUsers));
+        builder.setMessage(LocaleController.getString(R.string.LocalIgnoreInfo));
+        builder.setView(container);
+        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        builder.setPositiveButton(LocaleController.getString(R.string.Save), null);
+        AlertDialog dialog = builder.create();
+        if (showDialog(dialog) == null) {
+            return;
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            LocalIgnoreList list;
+            try {
+                list = LocalIgnoreList.parse(input.getText().toString(), config.getClientUserId());
+            } catch (IllegalArgumentException e) {
+                input.setError(LocaleController.getString(R.string.LocalIgnoreInvalid));
+                input.requestFocus();
+                return;
+            }
+            config.setLocalIgnoreList(list);
+            dialog.dismiss();
+            listView.adapter.update(false);
+        });
+        input.requestFocus();
+        AndroidUtilities.showKeyboard(input);
     }
 
     private void showCustomTitleDialog(View view) {

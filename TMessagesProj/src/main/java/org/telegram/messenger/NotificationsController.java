@@ -255,6 +255,8 @@ public class NotificationsController extends BaseController implements Notificat
 
         AndroidUtilities.runOnUIThread(() -> {
             getNotificationCenter().addObserver(this, NotificationCenter.fileLoaded);
+            getNotificationCenter().addObserver(this, NotificationCenter.localIgnoreChanged);
+            getNotificationCenter().addObserver(this, NotificationCenter.replyMessagesDidLoad);
         });
     }
 
@@ -1152,8 +1154,13 @@ public class NotificationsController extends BaseController implements Notificat
             int popup = 0;
             boolean hasScheduled = false;
 
-            for (int a = 0; a < messageObjects.size(); a++) {
-                MessageObject messageObject = messageObjects.get(a);
+            ArrayList<MessageObject> incoming = messageObjects;
+            if (getUserConfig().getLocalIgnoreList().size() > 0) {
+                incoming = new ArrayList<>(messageObjects);
+                incoming.removeIf(MessageObject::isLocallyIgnored);
+            }
+            for (int a = 0; a < incoming.size(); a++) {
+                MessageObject messageObject = incoming.get(a);
                 if (messageObject.messageOwner != null && (messageObject.isImportedForward() ||
                         messageObject.messageOwner.action instanceof TLRPC.TL_messageActionSetMessagesTTL ||
                         messageObject.messageOwner.silent && (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionContactSignUp || messageObject.messageOwner.action instanceof TLRPC.TL_messageActionUserJoined)) ||
@@ -1375,7 +1382,7 @@ public class NotificationsController extends BaseController implements Notificat
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("NotificationsController processNewMessages: added branch");
                     }
-                    MessageObject messageObject = messageObjects.get(0);
+                    MessageObject messageObject = incoming.get(0);
                     long dialog_id = messageObject.getDialogId();
                     long topicId = MessageObject.getTopicId(currentAccount, messageObject.messageOwner, getMessagesController().isForum(dialog_id));
                     Boolean isChannel;
@@ -1629,6 +1636,9 @@ public class NotificationsController extends BaseController implements Notificat
                         continue;
                     }
                     MessageObject messageObject = new MessageObject(currentAccount, message, false, false);
+                    if (messageObject.isLocallyIgnored()) {
+                        continue;
+                    }
                     if (isPersonalMessage(messageObject)) {
                         personalCount++;
                     }
@@ -1699,6 +1709,9 @@ public class NotificationsController extends BaseController implements Notificat
             if (push != null) {
                 for (int a = 0; a < push.size(); a++) {
                     MessageObject messageObject = push.get(a);
+                    if (messageObject.isLocallyIgnored()) {
+                        continue;
+                    }
                     int mid = messageObject.getId();
                     if (pushMessagesDict.indexOfKey(mid) >= 0) {
                         continue;
@@ -3404,7 +3417,15 @@ public class NotificationsController extends BaseController implements Notificat
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.fileLoaded) {
+        if (id == NotificationCenter.localIgnoreChanged || id == NotificationCenter.replyMessagesDidLoad) {
+            if (getUserConfig().getLocalIgnoreList().size() > 0) {
+                notificationsQueue.postRunnable(() -> {
+                    if (removeLocallyIgnoredMessages()) {
+                        showOrUpdateNotification(false);
+                    }
+                });
+            }
+        } else if (id == NotificationCenter.fileLoaded) {
             String path = (String) args[0];
             notificationsQueue.postRunnable(() -> {
                 if (pendingVoiceLoads.remove(path)) {
@@ -4192,7 +4213,45 @@ public class NotificationsController extends BaseController implements Notificat
         return channelId;
     }
 
+    private boolean removeLocallyIgnoredMessages() {
+        if (getUserConfig().getLocalIgnoreList().size() == 0) {
+            return false;
+        }
+        boolean changed = false;
+        for (int i = pushMessages.size() - 1; i >= 0; i--) {
+            MessageObject message = pushMessages.get(i);
+            if (!message.isLocallyIgnored()) {
+                continue;
+            }
+            changed = true;
+            pushMessages.remove(i);
+            delayedPushMessages.remove(message);
+            if (isPersonalMessage(message)) {
+                personalCount--;
+            }
+            long key = message.messageOwner.peer_id != null ? -message.messageOwner.peer_id.channel_id : 0;
+            SparseArray<MessageObject> byId = pushMessagesDict.get(key);
+            if (byId != null && byId.get(message.getId()) == message) {
+                byId.remove(message.getId());
+                if (byId.size() == 0) {
+                    pushMessagesDict.remove(key);
+                }
+            }
+            if (fcmRandomMessagesDict.get(message.messageOwner.random_id) == message) {
+                fcmRandomMessagesDict.remove(message.messageOwner.random_id);
+            }
+        }
+        if (changed) {
+            AndroidUtilities.runOnUIThread(() -> {
+                popupMessages.removeIf(MessageObject::isLocallyIgnored);
+                NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.pushMessagesUpdated);
+            });
+        }
+        return changed;
+    }
+
     private void showOrUpdateNotification(boolean notifyAboutLast) {
+        removeLocallyIgnoredMessages();
         if (!getUserConfig().isClientActivated() || HiddenAccountHelper.isAccountHidden(currentAccount) || pushMessages.isEmpty() && storyPushMessages.isEmpty() || !SharedConfig.showNotificationsForAllAccounts && currentAccount != UserConfig.selectedAccount) {
             dismissNotification();
             return;

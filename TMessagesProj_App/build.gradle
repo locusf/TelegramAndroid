@@ -71,11 +71,16 @@ android {
     }
 
     def fdroid = Utils['isFdroid']()
+    def quietChat = providers.gradleProperty('quietChat').orNull == 'true'
     def unsignedCiRelease = providers.gradleProperty('unsignedCiRelease').orNull == 'true'
-    def appSuffix = fdroid ? "" : ".beta"
+    def appSuffix = fdroid || quietChat ? "" : ".beta"
     def flavorsConfig = fdroid ? "release" : "debug"
     if (fdroid) {
         defaultConfig.applicationId = "org.forkgram.messenger"
+    } else if (quietChat) {
+        defaultConfig.applicationId = "io.github.locusf.quietchat"
+        defaultConfig.resValue 'string', 'AppName', 'QuietChat'
+        defaultConfig.resValue 'string', 'AppNameBeta', 'QuietChat'
     }
 
 
@@ -286,6 +291,9 @@ android {
 
     buildFeatures {
         buildConfig = true
+        if (quietChat) {
+            resValues = true
+        }
     }
     namespace 'org.telegram.messenger.regular'
 

@@ -475,6 +475,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private ArrayList<MessageObject> groupMessages;
     private boolean clearingDialog;
     private CharSequence lastMessageString;
+    private boolean lastMessageLocallyIgnored;
     private int dialogsType;
     private int folderId;
     private int messageId;
@@ -1034,6 +1035,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (message != null && lastMessageLocallyIgnored != message.isLocallyIgnored()) {
+            update(0);
+        }
         avatarImage.onAttachedToWindow();
         for (int i = 0; i < thumbImage.length; ++i) {
             thumbImage[i].onAttachedToWindow();
@@ -1423,6 +1427,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             msgText = sp;
         }
         lastMessageString = msgText;
+        lastMessageLocallyIgnored = message != null && message.isLocallyIgnored();
 
         if (isShareToStoryCell) {
             drawPinBackground = true;
@@ -1650,7 +1655,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 draftMessage = null;
                 draftVoice = false;
                 needEmoji = true;
-                updateMessageThumbs();
+                if (!lastMessageLocallyIgnored) {
+                    updateMessageThumbs();
+                }
                 messageNameString = ChatObject.isMonoForum(chat) ? null : AndroidUtilities.escape(getMessageNameString());
                 if (ChatObject.isMonoForum(chat)) {
                     messageNameString = null;
@@ -1663,7 +1670,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
                 messageString = formatTopicsNames();
                 String restrictionReason = message != null ? MessagesController.getInstance(message.currentAccount).getRestrictionReason(message.messageOwner.restriction_reason) : null;
-                buttonString = message != null ? getMessageStringFormatted(messageFormatType, restrictionReason, messageNameString, true) : "";
+                buttonString = lastMessageLocallyIgnored ? getString(R.string.LocalIgnorePreview) :
+                        message != null ? getMessageStringFormatted(messageFormatType, restrictionReason, messageNameString, true) : "";
                 if (applyName && buttonString.length() >= 0 && messageNameString != null) {
                     SpannableStringBuilder spannableStringBuilder = SpannableStringBuilder.valueOf(buttonString);
                     spannableStringBuilder.setSpan(new ForegroundColorSpanThemable(Theme.key_chats_name, resourcesProvider), 0, Math.min(spannableStringBuilder.length(), messageNameString.length() + 1), 0);
@@ -1748,6 +1756,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     if (clearingDialog) {
                         currentMessagePaint = Theme.dialogs_messagePrintingPaint[paintIndex];
                         messageString = getString(R.string.HistoryCleared);
+                    } else if (lastMessageLocallyIgnored && currentDialogFolderId == 0 && currentDialogCommunityId == 0) {
+                        checkMessage = false;
+                        messageString = getString(R.string.LocalIgnorePreview);
                     } else if (message == null) {
                         if (currentDialogCommunityId != 0) {
                             messageString = formatCommunityDialogNames();
@@ -3520,7 +3531,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     }
                 }
                 if (!continueUpdate && (mask & MessagesController.UPDATE_MASK_MESSAGE_TEXT) != 0) {
-                    if (message != null && message.messageText != lastMessageString) {
+                    if (message != null && (message.messageText != lastMessageString || message.isLocallyIgnored() != lastMessageLocallyIgnored)) {
                         continueUpdate = true;
                     }
                 }
@@ -5737,7 +5748,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             sb.append(getString(R.string.AccDescrMentionReaction));
             sb.append(". ");
         }
-        if (message == null || currentDialogFolderId != 0) {
+        if (message == null || currentDialogFolderId != 0 || message.isLocallyIgnored()) {
             event.setContentDescription(sb);
             setContentDescription(sb);
             return;

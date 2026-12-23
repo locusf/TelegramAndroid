@@ -1,4 +1,5 @@
 import org.gradle.nativeplatform.platform.internal.DefaultNativePlatform
+import java.security.MessageDigest
 
 apply plugin: 'com.android.library'
 apply plugin: 'org.telegram.build-plugin'
@@ -124,6 +125,16 @@ def getStringForConfig(String s) {
     return "\"" + s + "\""
 }
 
+def quietChat = providers.gradleProperty('quietChat').orNull == 'true'
+def ownerHash = ''
+if (quietChat) {
+    def ownerId = providers.environmentVariable('QUIETCHAT_OWNER_ID').orNull
+    if (!ownerId || !(ownerId ==~ /[1-9][0-9]{0,14}/) || ownerId.toLong() > 281474976710655L) {
+        throw new GradleException('Set QUIETCHAT_OWNER_ID to your numeric Telegram user ID, not your API ID.')
+    }
+    ownerHash = MessageDigest.getInstance('SHA-256').digest(ownerId.getBytes('US-ASCII')).encodeHex().toString()
+}
+
 def isWindows = String.valueOf(DefaultNativePlatform.currentOperatingSystem.toFamilyName() == OperatingSystemFamily.WINDOWS)
 android {
     compileSdk 36
@@ -166,6 +177,8 @@ android {
         //obtain your own keys at https://core.telegram.org/api/obtaining_api_id
         buildConfigField 'int', 'APP_ID', APP_ID
         buildConfigField 'String', 'APP_HASH', getStringForConfig(APP_HASH)
+        buildConfigField 'boolean', 'QUIETCHAT_OWNER_ONLY', quietChat.toString()
+        buildConfigField 'String', 'QUIETCHAT_OWNER_SHA256', getStringForConfig(ownerHash)
         buildConfigField 'int', 'USER_ID_OWNER', USER_ID_OWNER
         buildConfigField 'String', 'USER_REPO', getStringForConfig(USER_REPO)
         buildConfigField 'int', 'CHECK_UPDATES', CHECK_UPDATES
