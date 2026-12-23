@@ -20,11 +20,12 @@ ignoring locally** to restore the messages.
 
 The list belongs to one account on this device and clears on logout. It hides
 incoming messages and direct replies to ignored users, including their chat
-list previews and notifications. Replies are filtered once their target
-author is known. A push or reply without sender information may appear
-before then. Your own messages and other replies in the thread remain
-visible. This does not block anyone, delete history, change server unread
-counts or filter exports.
+list previews and notifications. Chat and topic rows subtract identified
+ignored messages and direct replies from the unread count and @ badge.
+Unloaded messages can still count until the app knows their senders.
+Your own messages and other replies in the thread remain visible. This
+does not block anyone, delete history, change server unread counts or filter
+exports.
 
 ## Install via F-Droid
 

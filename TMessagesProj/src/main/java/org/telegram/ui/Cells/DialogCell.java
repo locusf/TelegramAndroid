@@ -3352,6 +3352,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         boolean rebuildLayout = false;
         boolean invalidate = false;
         boolean oldIsForumCell = isForumCell();
+        int oldUnreadCount = unreadCount;
+        int oldMentionCount = mentionCount;
         drawAvatarSelector = false;
         ttlPeriod = 0;
 
@@ -3378,7 +3380,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             avatarImage.setRoundRadius(dp(26));
             drawUnmute = false;
         } else {
-            int oldUnreadCount = unreadCount;
             boolean oldHasReactionsMentions = reactionMentionCount != 0;
             boolean oldMarkUnread = markUnread;
             hasUnmutedTopics = false;
@@ -3397,7 +3398,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         TLRPC.Chat localChat = MessagesController.getInstance(currentAccount).getChat(-dialog.id);
                         boolean isForumCell = localChat != null && localChat.forum && !isTopic;
                         if (localChat != null && (localChat.forum || localChat.monoforum && ChatObject.canManageMonoForum(currentAccount, localChat))) {
-                            int[] counts = MessagesController.getInstance(currentAccount).getTopicsController().getForumUnreadCount(localChat.id);
+                            int[] counts = MessagesController.getInstance(currentAccount).getTopicsController().getForumBadgeCounts(localChat.id);
                             unreadCount = counts[0];
                             mentionCount = counts[1];
                             reactionMentionCount = counts[2];
@@ -3409,15 +3410,16 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             reactionMentionCount = 0;
                             pollVotesMentionCount = 0;
                         } else if (dialog instanceof TLRPC.TL_dialogCommunity) {
-                            MessagesController.UnreadCounts unreadCounts = MessagesController.getInstance(currentAccount).getCommunityUnreadCount(-dialog.id);
+                            MessagesController.UnreadCounts unreadCounts = MessagesController.getInstance(currentAccount).getCommunityUnreadCount(-dialog.id, true);
                             unreadCount = unreadCounts.unreadCount;
                             mentionCount = unreadCounts.mentionCount;
                             reactionMentionCount = unreadCounts.reactionMentionCount;
                             pollVotesMentionCount = unreadCounts.pollVotesMentionCount;
                             hasUnmutedCommunityDialogs = unreadCounts.hasUnmutedUnreadDialogs;
                         } else {
-                            unreadCount = dialog.unread_count;
-                            mentionCount = dialog.unread_mentions_count;
+                            var hidden = MessagesController.getInstance(currentAccount).ignoredBadges(dialog);
+                            unreadCount = hidden.messages(dialog.unread_count);
+                            mentionCount = hidden.mentions(dialog.unread_mentions_count);
                             reactionMentionCount = dialog.unread_reactions_count;
                             pollVotesMentionCount = dialog.unread_poll_votes_count;
                         }
@@ -3451,8 +3453,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 drawPin = false;
             }
             if (forumTopic != null) {
-                unreadCount = forumTopic.unread_count;
-                mentionCount = forumTopic.unread_mentions_count;
+                var hidden = MessagesController.getInstance(currentAccount).ignoredBadges(currentDialogId, forumTopic);
+                unreadCount = hidden.messages(forumTopic.unread_count);
+                mentionCount = hidden.mentions(forumTopic.unread_mentions_count);
                 reactionMentionCount = forumTopic.unread_reactions_count;
                 pollVotesMentionCount = forumTopic.unread_poll_votes_count;
             }
@@ -3472,7 +3475,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
 
             if (mask != 0) {
-                boolean continueUpdate = false;
+                boolean continueUpdate = forumTopic != null && (oldUnreadCount != unreadCount || oldMentionCount != mentionCount);
                 if (user != null && !MessagesController.isSupportUser(user) && !user.bot && (mask & MessagesController.UPDATE_MASK_STATUS) != 0) {
                     user = MessagesController.getInstance(currentAccount).getUser(user.id);
                     computeOnlineColor();
@@ -3564,7 +3567,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         continueUpdate = true;
                     }
                 }
-                if (!continueUpdate) {
+                if (!continueUpdate || (mask & MessagesController.UPDATE_MASK_READ_DIALOG_MESSAGE) != 0) {
                     if (message != null && lastUnreadState != message.isUnread()) {
                         lastUnreadState = message.isUnread();
                         continueUpdate = true;
@@ -3578,7 +3581,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
                         TLRPC.Chat localChat = dialog == null ? null : MessagesController.getInstance(currentAccount).getChat(-dialog.id);
                         if (localChat != null && (localChat.forum || localChat.monoforum && ChatObject.canManageMonoForum(currentAccount, localChat))) {
-                            int[] counts = MessagesController.getInstance(currentAccount).getTopicsController().getForumUnreadCount(localChat.id);
+                            int[] counts = MessagesController.getInstance(currentAccount).getTopicsController().getForumBadgeCounts(localChat.id);
                             newCount = counts[0];
                             newMentionCount = counts[1];
                             newReactionCout = counts[2];
@@ -3588,15 +3591,16 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             newCount = MessagesStorage.getInstance(currentAccount).getArchiveUnreadCount();
                             newMentionCount = 0;
                         } else if (dialog instanceof TLRPC.TL_dialogCommunity) {
-                            MessagesController.UnreadCounts unreadCounts = MessagesController.getInstance(currentAccount).getCommunityUnreadCount(-dialog.id);
+                            MessagesController.UnreadCounts unreadCounts = MessagesController.getInstance(currentAccount).getCommunityUnreadCount(-dialog.id, true);
                             newCount = unreadCounts.unreadCount;
                             newMentionCount = unreadCounts.mentionCount;
                             newReactionCout = unreadCounts.reactionMentionCount;
                             newPollVotesCount = unreadCounts.pollVotesMentionCount;
                             hasUnmutedCommunityDialogs = unreadCounts.hasUnmutedUnreadDialogs;
                         } else if (dialog != null) {
-                            newCount = dialog.unread_count;
-                            newMentionCount = dialog.unread_mentions_count;
+                            var hidden = MessagesController.getInstance(currentAccount).ignoredBadges(dialog);
+                            newCount = hidden.messages(dialog.unread_count);
+                            newMentionCount = hidden.mentions(dialog.unread_mentions_count);
                             newReactionCout = dialog.unread_reactions_count;
                             newPollVotesCount = dialog.unread_poll_votes_count;
                         } else {
@@ -3838,7 +3842,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
             avatarImage.setRoundRadius(avatarRadius);
         }
-        if (!isTopic && (getMeasuredWidth() != 0 || getMeasuredHeight() != 0)) {
+        if ((!isTopic || oldUnreadCount != unreadCount || oldMentionCount != mentionCount
+                || lastMessageLocallyIgnored != (message != null && message.isLocallyIgnored()))
+                && (getMeasuredWidth() != 0 || getMeasuredHeight() != 0)) {
             rebuildLayout = true;
         }
         if (!invalidate) {
@@ -6361,6 +6367,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         public boolean lastDrawnTranslated;
         public boolean lastDrawnDialogIsFolder;
         public long lastDrawnReadState;
+        private int lastDrawnUnreadCount;
+        private int lastDrawnMentionCount;
         public int lastDrawnDraftHash;
         public Integer lastDrawnPrintingType;
         public int lastDrawnSizeHash;
@@ -6434,7 +6442,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             int draftHash = draftMessage == null ? 0 : draftMessage.message.hashCode() + (draftMessage.reply_to != null ? (draftMessage.reply_to.reply_to_msg_id << 16) : 0);
             boolean hasCall = chat != null && chat.call_active && chat.call_not_empty;
             boolean translated = MessagesController.getInstance(currentAccount).getTranslateController().isTranslatingDialog(currentDialogId);
-            if (lastDrawnSizeHash == sizeHash &&
+            if (lastMessageLocallyIgnored == (message != null && message.isLocallyIgnored()) &&
+                    lastDrawnUnreadCount == unreadCount &&
+                    lastDrawnMentionCount == mentionCount &&
+                    lastDrawnSizeHash == sizeHash &&
                     lastDrawnMessageId == messageHash &&
                     lastDrawnTranslated == translated &&
                     lastDrawnDialogId == currentDialogId &&
@@ -6474,6 +6485,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             lastDrawnMessageId = messageHash;
             lastDrawnDialogIsFolder = dialog.isFolder;
             lastDrawnReadState = readHash;
+            lastDrawnUnreadCount = unreadCount;
+            lastDrawnMentionCount = mentionCount;
             lastDrawnPrintingType = printingType;
             lastDrawnSizeHash = sizeHash;
             lastDrawnDraftHash = draftHash;
@@ -6523,6 +6536,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private static class ForumFormattedNames {
         private final DialogCell parent;
         int lastMessageId;
+        int lastUnreadCount;
 
         int topMessageTopicStartIndex;
         int topMessageTopicEndIndex;
@@ -6547,9 +6561,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
         private void formatTopicsNames(int currentAccount, MessageObject message, TLRPC.Chat chat) {
             int messageId = message == null || chat == null ? 0 : message.getId();
-            if (lastMessageId == messageId && !isLoadingState) {
+            if (lastMessageId == messageId && lastUnreadCount == parent.unreadCount && !isLoadingState) {
                 return;
             }
+            lastUnreadCount = parent.unreadCount;
             avatarSpans = null;
             topMessageTopicStartIndex = 0;
             topMessageTopicEndIndex = 0;
@@ -6573,7 +6588,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         if (topic != null) {
                             CharSequence topicString = ForumUtilities.getTopicSpannedName(topic, currentMessagePaint, false);
                             spannableStringBuilder.append(topicString);
-                            if (topic.unread_count > 0) {
+                            boolean visibleUnread = MessagesController.getInstance(currentAccount)
+                                    .ignoredBadges(-chat.id, topic).messages(topic.unread_count) > 0;
+                            if (visibleUnread) {
                                 boldLen = topicString.length();
                             }
                             topMessageTopicStartIndex = 0;
@@ -6582,7 +6599,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             if (message.isOutOwner()) {
                                 lastTopicMessageUnread = false;
                             } else {
-                                lastTopicMessageUnread = topic.unread_count > 0;
+                                lastTopicMessageUnread = visibleUnread;
                             }
                         } else {
                             lastTopicMessageUnread = false;

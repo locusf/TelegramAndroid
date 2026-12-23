@@ -53,6 +53,7 @@ import androidx.core.graphics.ColorUtils;
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.ringtone.RingtoneDataStore;
+import org.telegram.messenger.forkgram.LocalIgnoreList;
 import org.telegram.messenger.utils.tlutils.AmountUtils;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
@@ -9938,15 +9939,17 @@ public class MessageObject {
                 || isStoryPush || isStoryReactionPush || isReactionPush || isStoryMentionPush || isLiveStoryPush) {
             return false;
         }
-        var ignored = UserConfig.getInstance(currentAccount).getLocalIgnoreList();
-        if (ignored.size() == 0 || isLocalIgnoreService(messageOwner)) {
-            return false;
-        }
-        return ignored.hides(localIgnoreSender(messageOwner), directReplySender());
+        return isLocallyIgnored(UserConfig.getInstance(currentAccount).getLocalIgnoreList(), messageOwner,
+                replyMessageObject != null ? replyMessageObject.messageOwner : messageOwner.replyMessage);
     }
 
-    private long directReplySender() {
-        TLRPC.MessageReplyHeader reply = messageOwner.reply_to;
+    static boolean isLocallyIgnored(LocalIgnoreList ignored,
+            TLRPC.Message message, TLRPC.Message target) {
+        return ignored.size() > 0 && message != null && !message.out && !isLocalIgnoreService(message)
+                && ignored.hides(localIgnoreSender(message), directReplySender(message.reply_to, target));
+    }
+
+    private static long directReplySender(TLRPC.MessageReplyHeader reply, TLRPC.Message target) {
         if (reply == null || reply.story_id != 0) {
             return 0;
         }
@@ -9955,7 +9958,6 @@ public class MessageObject {
                 && (reply.reply_to_top_id == 0 || reply.reply_to_top_id == reply.reply_to_msg_id)) {
             return 0;
         }
-        TLRPC.Message target = replyMessageObject != null ? replyMessageObject.messageOwner : messageOwner.replyMessage;
         if (target != null && !(target instanceof TLRPC.TL_messageEmpty)) {
             return target.out || isLocalIgnoreService(target) ? 0 : localIgnoreSender(target);
         }

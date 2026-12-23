@@ -47,6 +47,24 @@ public final class LocalIgnoreList {
         return contains(sender) || contains(directReplySender);
     }
 
+    public static final class BadgeCounts {
+        private int hiddenUnread;
+        private int hiddenMentions;
+
+        public void addHidden(boolean unread, boolean unreadMention) {
+            if (unread) hiddenUnread++;
+            if (unreadMention) hiddenMentions++;
+        }
+
+        public int messages(int total) {
+            return Math.max(0, total - hiddenUnread);
+        }
+
+        public int mentions(int total) {
+            return Math.max(0, total - hiddenMentions);
+        }
+    }
+
     public LocalIgnoreList toggled(long userId) {
         if (userId <= 0 || userId > MAX_USER_ID) {
             throw new IllegalArgumentException("Invalid user ID");

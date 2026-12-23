@@ -762,16 +762,31 @@ public class TopicsController extends BaseController {
     private final static int[] countsTmp = new int[5];
 
     public int[] getForumUnreadCount(long chatId) {
+        return getForumUnreadCount(chatId, false);
+    }
+
+    public int[] getForumBadgeCounts(long chatId) {
+        return getForumUnreadCount(chatId, getUserConfig().getLocalIgnoreList().size() > 0);
+    }
+
+    private int[] getForumUnreadCount(long chatId, boolean filterIgnored) {
         ArrayList<TLRPC.TL_forumTopic> topics = topicsByChatId.get(chatId);
         Arrays.fill(countsTmp, 0);
         if (topics != null) {
             for (int i = 0; i < topics.size(); i++) {
                 TLRPC.TL_forumTopic topic = topics.get(i);
-                countsTmp[0] += topic.unread_count > 0 ? 1 : 0;
-                countsTmp[1] += topic.unread_mentions_count > 0 ? 1 : 0;
+                int unread = topic.unread_count;
+                int mentions = topic.unread_mentions_count;
+                if (filterIgnored) {
+                    var hidden = getMessagesController().ignoredBadges(-chatId, topic);
+                    unread = hidden.messages(unread);
+                    mentions = hidden.mentions(mentions);
+                }
+                countsTmp[0] += unread > 0 ? 1 : 0;
+                countsTmp[1] += mentions > 0 ? 1 : 0;
                 countsTmp[2] += topic.unread_reactions_count > 0 ? 1 : 0;
                 if (!getMessagesController().isDialogMuted(-chatId, topic.id)) {
-                    countsTmp[3] += topic.unread_count;
+                    countsTmp[3] += unread;
                 }
                 countsTmp[4] += topic.unread_poll_votes_count;
 

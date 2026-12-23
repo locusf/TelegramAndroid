@@ -58,6 +58,7 @@ import org.telegram.SQLite.SQLiteDatabase;
 import org.telegram.SQLite.SQLiteException;
 import org.telegram.SQLite.SQLitePreparedStatement;
 import org.telegram.messenger.browser.Browser;
+import org.telegram.messenger.forkgram.LocalIgnoreList;
 import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.messenger.support.LongSparseLongArray;
 import org.telegram.messenger.utils.EphemeralMessagesHelper;
@@ -1641,6 +1642,9 @@ public class MessagesController extends BaseController implements NotificationCe
             getNotificationCenter().addObserver(messagesController, NotificationCenter.fileLoadFailed);
             getNotificationCenter().addObserver(messagesController, NotificationCenter.messageReceivedByServer);
             getNotificationCenter().addObserver(messagesController, NotificationCenter.updateMessageMedia);
+            getNotificationCenter().addObserver(messagesController, NotificationCenter.replyMessagesDidLoad);
+            getNotificationCenter().addObserver(messagesController, NotificationCenter.messagesDidLoad);
+            getNotificationCenter().addObserver(messagesController, NotificationCenter.localIgnoreChanged);
         });
         addSupportUser();
         if (currentAccount == 0) {
@@ -4055,7 +4059,16 @@ public class MessagesController extends BaseController implements NotificationCe
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.fileUploaded) {
+        if (id == NotificationCenter.localIgnoreChanged) {
+            ignoredBadgeCache.clear();
+        } else if (id == NotificationCenter.replyMessagesDidLoad || id == NotificationCenter.messagesDidLoad) {
+            if (!ignoredBadgeCache.isEmpty()) {
+                long dialogId = (Long) args[0];
+                if (ignoredBadgeCache.keySet().removeIf(key -> key.dialogId == dialogId)) {
+                    getNotificationCenter().postNotificationName(NotificationCenter.localIgnoreBadgesChanged, dialogId);
+                }
+            }
+        } else if (id == NotificationCenter.fileUploaded) {
             String location = (String) args[0];
             TLRPC.InputFile file = (TLRPC.InputFile) args[1];
 
@@ -4406,6 +4419,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void cleanup() {
+        ignoredBadgeCache.clear();
         getContactsController().cleanup();
         MediaController.getInstance().cleanup();
         getNotificationsController().cleanup();
@@ -7912,6 +7926,84 @@ public class MessagesController extends BaseController implements NotificationCe
 
 
 
+    private static final LocalIgnoreList.BadgeCounts NO_IGNORED_BADGES = new LocalIgnoreList.BadgeCounts();
+    private final HashMap<MessagesStorage.TopicKey, BadgeSnapshot> ignoredBadgeCache = new HashMap<>();
+
+    private static final class BadgeSnapshot {
+        final LocalIgnoreList list;
+        final int topId, readMax, unread, mentions;
+        final boolean hiddenUnread, hiddenMention;
+        LocalIgnoreList.BadgeCounts counts = new LocalIgnoreList.BadgeCounts();
+
+        BadgeSnapshot(LocalIgnoreList list, int topId, int readMax, int unread, int mentions, boolean hiddenUnread, boolean hiddenMention) {
+            this.list = list;
+            this.topId = topId;
+            this.readMax = readMax;
+            this.unread = unread;
+            this.mentions = mentions;
+            this.hiddenUnread = hiddenUnread;
+            this.hiddenMention = hiddenMention;
+            counts.addHidden(hiddenUnread, hiddenMention);
+        }
+    }
+
+    public LocalIgnoreList.BadgeCounts ignoredBadges(TLRPC.Dialog dialog) {
+        if (getUserConfig().getLocalIgnoreList().size() == 0) return NO_IGNORED_BADGES;
+        ArrayList<MessageObject> messages = dialogMessage.get(dialog.id);
+        MessageObject top = messages == null || messages.isEmpty() ? null : messages.get(0);
+        int readMax = Math.max(dialog.read_inbox_max_id, dialogs_read_inbox_max.getOrDefault(dialog.id, 0));
+        return ignoredBadges(dialog.id, 0, dialog.top_message, readMax, dialog.unread_count,
+                dialog.unread_mentions_count, top != null && top.isLocallyIgnored() ? top.messageOwner : null);
+    }
+
+    public LocalIgnoreList.BadgeCounts ignoredBadges(long dialogId, TLRPC.TL_forumTopic topic) {
+        var ignored = getUserConfig().getLocalIgnoreList();
+        if (ignored.size() == 0) return NO_IGNORED_BADGES;
+        TLRPC.Message top = topic.topMessage;
+        long topicId = isMonoForum(dialogId) ? DialogObject.getPeerDialogId(topic.from_id) : topic.id;
+        return ignoredBadges(dialogId, topicId, topic.top_message, topic.read_inbox_max_id, topic.unread_count,
+                topic.unread_mentions_count, top != null && MessageObject.isLocallyIgnored(ignored, top, top.replyMessage) ? top : null);
+    }
+
+    private LocalIgnoreList.BadgeCounts ignoredBadges(long dialogId, long topicId, int topId, int readMax,
+            int unread, int mentions, TLRPC.Message ignoredTop) {
+        var key = MessagesStorage.TopicKey.of(dialogId, topicId);
+        if (unread == 0 && mentions == 0) {
+            ignoredBadgeCache.remove(key);
+            return NO_IGNORED_BADGES;
+        }
+        boolean hiddenTop = ignoredTop != null && ignoredTop.id == topId;
+        boolean hiddenUnread = hiddenTop && (topId > 0 ? topId > readMax : ignoredTop.unread);
+        boolean hiddenMention = hiddenTop && ignoredTop.mentioned && ignoredTop.media_unread;
+        var list = getUserConfig().getLocalIgnoreList();
+        BadgeSnapshot cached = ignoredBadgeCache.get(key);
+        if (cached != null && cached.list == list && cached.topId == topId && cached.readMax == readMax && cached.unread == unread
+                && cached.mentions == mentions && cached.hiddenUnread == hiddenUnread && cached.hiddenMention == hiddenMention) {
+            return cached.counts;
+        }
+
+        // The live top message may not yet be in SQLite. Count it once, then fill in older cached messages.
+        BadgeSnapshot snapshot = new BadgeSnapshot(list, topId, readMax, unread, mentions, hiddenUnread, hiddenMention);
+        ignoredBadgeCache.put(key, snapshot);
+        if (snapshot.counts.messages(unread) == 0 && snapshot.counts.mentions(mentions) == 0) {
+            return snapshot.counts;
+        }
+        getMessagesStorage().countIgnoredBadges(key, list, readMax, hiddenUnread || hiddenMention ? topId : 0, counts -> {
+            if (ignoredBadgeCache.get(key) != snapshot || list != getUserConfig().getLocalIgnoreList()) return;
+            if (counts == null) {
+                ignoredBadgeCache.remove(key);
+                return;
+            }
+            counts.addHidden(hiddenUnread, hiddenMention);
+            if (snapshot.counts.messages(unread) != counts.messages(unread)
+                    || snapshot.counts.mentions(mentions) != counts.mentions(mentions)) {
+                snapshot.counts = counts;
+                getNotificationCenter().postNotificationName(NotificationCenter.localIgnoreBadgesChanged, dialogId);
+            }
+        });
+        return snapshot.counts;
+    }
+
     public static class UnreadCounts {
         public int unreadCount;
         public int mentionCount;
@@ -7929,6 +8021,10 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public UnreadCounts getCommunityUnreadCount(long communityId) {
+        return getCommunityUnreadCount(communityId, false);
+    }
+
+    public UnreadCounts getCommunityUnreadCount(long communityId, boolean filterIgnored) {
         // todo: optimize and count forums?
 
         final UnreadCounts unreadCounts = new UnreadCounts();
@@ -7943,7 +8039,7 @@ public class MessagesController extends BaseController implements NotificationCe
             if (dialog.id < 0) {
                 final TLRPC.Chat chat = getChat(-dialog.id);
                 if (chat != null && (chat.forum || chat.monoforum && ChatObject.canManageMonoForum(currentAccount, chat))) {
-                    int[] counts = MessagesController.getInstance(currentAccount).getTopicsController().getForumUnreadCount(chat.id);
+                    int[] counts = filterIgnored ? topicsController.getForumBadgeCounts(chat.id) : topicsController.getForumUnreadCount(chat.id);
                     unreadCounts.unreadCount += counts[0];
                     unreadCounts.mentionCount += counts[1];
                     unreadCounts.reactionMentionCount += counts[2];
@@ -7955,11 +8051,13 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
             }
 
-            unreadCounts.unreadCount += dialog.unread_count;
-            unreadCounts.mentionCount += dialog.unread_mentions_count;
+            var hidden = filterIgnored ? ignoredBadges(dialog) : NO_IGNORED_BADGES;
+            int visible = hidden.messages(dialog.unread_count);
+            unreadCounts.unreadCount += visible;
+            unreadCounts.mentionCount += hidden.mentions(dialog.unread_mentions_count);
             unreadCounts.reactionMentionCount += dialog.unread_reactions_count;
             unreadCounts.pollVotesMentionCount += dialog.unread_poll_votes_count;
-            if (!unreadCounts.hasUnmutedUnreadDialogs && dialog.unread_count > 0) {
+            if (!unreadCounts.hasUnmutedUnreadDialogs && visible > 0) {
                 unreadCounts.hasUnmutedUnreadDialogs |= !isDialogMuted(dialog.id, 0);
             }
         }

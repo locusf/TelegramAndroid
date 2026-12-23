@@ -45,6 +45,30 @@ public class LocalIgnoreListTest {
     }
 
     @Test
+    public void mixedBadgesPreserveOtherSendersAndUnloadedMessages() {
+        LocalIgnoreList list = LocalIgnoreList.EMPTY.toggled(42);
+        LocalIgnoreList.BadgeCounts counts = new LocalIgnoreList.BadgeCounts();
+        if (list.hides(42, 0)) counts.addHidden(true, true);
+        if (list.hides(88, 42)) counts.addHidden(true, false);
+        if (list.hides(99, 88)) counts.addHidden(true, true);
+        assertEquals(1, counts.messages(3));
+        assertEquals(1, counts.mentions(2));
+        assertEquals(0, counts.messages(2));
+        assertEquals(0, counts.mentions(1));
+    }
+
+    @Test
+    public void mentionsAndReadsAreIndependentAndCountsCannotGoNegative() {
+        LocalIgnoreList.BadgeCounts counts = new LocalIgnoreList.BadgeCounts();
+        counts.addHidden(false, true);
+        assertEquals(1, counts.messages(1));
+        assertEquals(0, counts.mentions(1));
+        counts.addHidden(true, false);
+        assertEquals(0, counts.messages(0));
+        assertEquals(0, counts.mentions(0));
+    }
+
+    @Test
     public void togglingRestoresRepliesWithoutChangingOtherAccounts() {
         LocalIgnoreList first = LocalIgnoreList.EMPTY.toggled(42);
         LocalIgnoreList second = LocalIgnoreList.EMPTY.toggled(88);

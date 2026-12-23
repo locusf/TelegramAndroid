@@ -2672,6 +2672,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.chatInfoDidLoad);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.topicsDidLoaded);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.localIgnoreChanged);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.localIgnoreBadgesChanged);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.updateInterfaces);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.dialogsNeedReload);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.groupCallUpdated);
@@ -2706,6 +2708,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatInfoDidLoad);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.topicsDidLoaded);
+        NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.localIgnoreChanged);
+        NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.localIgnoreBadgesChanged);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.updateInterfaces);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.dialogsNeedReload);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.groupCallUpdated);
@@ -2806,6 +2810,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             if (chatId == -(long) args[2]) {
                 boostsStatus = (TL_stories.TL_premium_boostsStatus) args[0];
             }
+        } else if (id == NotificationCenter.localIgnoreChanged
+                || id == NotificationCenter.localIgnoreBadgesChanged && (Long) args[0] == -chatId) {
+            AndroidUtilities.updateVisibleRows(recyclerListView);
         } else if (id == NotificationCenter.topicsDidLoaded) {
             Long chatId = (Long) args[0];
             if (this.chatId == chatId) {

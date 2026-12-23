@@ -44,6 +44,7 @@ import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.messenger.forkgram.FolderIcons;
+import org.telegram.messenger.forkgram.LocalIgnoreList;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
 import org.telegram.tgnet.tl.TL_account;
@@ -9806,6 +9807,50 @@ public class MessagesStorage extends BaseController {
             checkSQLException(e);
         }
         return result[0];
+    }
+
+    public void countIgnoredBadges(TopicKey key, LocalIgnoreList ignored, int readMax, int skipId,
+            Consumer<LocalIgnoreList.BadgeCounts> callback) {
+        storageQueue.postRunnable(() -> {
+            LocalIgnoreList.BadgeCounts counts = new LocalIgnoreList.BadgeCounts();
+            SQLiteCursor cursor = null;
+            try {
+                String source = key.topicId == 0 ? "messages_v2 WHERE uid = ?1" :
+                        "messages_topics WHERE uid = ?1 AND topic_id = ?2";
+                // Match the partial unread index and the separate mentions index without counting rows twice.
+                String select = "SELECT mid, read_state, mention, data, replydata FROM " + source + " AND out = 0";
+                String sql = select + " AND read_state IN(0,2) UNION ALL " + select + " AND mention = 1 AND read_state = 1";
+                cursor = key.topicId == 0 ? database.queryFinalized(sql, key.dialogId)
+                        : database.queryFinalized(sql, key.dialogId, key.topicId);
+                while (cursor.next()) {
+                    int id = cursor.intValue(0);
+                    if (id == skipId) continue;
+                    int flags = cursor.intValue(1);
+                    boolean unread = (flags & 1) == 0 && (id < 0 || id > readMax);
+                    boolean mention = (flags & 2) == 0 && cursor.intValue(2) == 1;
+                    if (!unread && !mention) continue;
+                    TLRPC.Message message = cursor.tlObjectValue(3, TLRPC.Message::TLdeserialize, false);
+                    if (message == null) continue;
+                    TLRPC.Message target = cursor.isNull(4) ? null : cursor.tlObjectValue(4, TLRPC.Message::TLdeserialize, false);
+                    TLRPC.MessageReplyHeader reply = message.reply_to;
+                    if (target == null && reply != null && reply.reply_to_msg_id > 0 && reply.reply_from == null
+                            && (!reply.forum_topic || reply.quote || reply.reply_to_top_id != 0)) {
+                        long peer = reply.reply_to_peer_id == null ? key.dialogId : MessageObject.getPeerId(reply.reply_to_peer_id);
+                        target = getMessageInternal(peer, reply.reply_to_msg_id);
+                    }
+                    if (MessageObject.isLocallyIgnored(ignored, message, target)) {
+                        counts.addHidden(unread, mention);
+                    }
+                }
+            } catch (SQLiteException e) {
+                checkSQLException(e);
+                AndroidUtilities.runOnUIThread(() -> callback.accept(null));
+                return;
+            } finally {
+                if (cursor != null) cursor.dispose();
+            }
+            AndroidUtilities.runOnUIThread(() -> callback.accept(counts));
+        });
     }
 
     public void getUnreadMention(long dialog_id, long topicId, IntCallback callback) {
